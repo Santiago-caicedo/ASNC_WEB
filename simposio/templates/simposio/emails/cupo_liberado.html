@@ -1,0 +1,26 @@
+{% extends 'simposio/emails/_base.html' %}
+
+{% block title %}Liberamos tu cupo presencial: {{ simposio.title }}{% endblock %}
+{% block heading %}Liberamos tu cupo presencial{% endblock %}
+
+{% block body %}
+<p style="font-size: 18px; color: #1B2A41; margin: 0 0 16px;">Hola <strong>{{ inscripcion.first_name }}</strong>,</p>
+<p style="font-size: 16px; color: #475569; line-height: 1.7; margin: 0 0 22px;">
+    Te pedimos confirmar tu asistencia presencial al <strong>{{ simposio.title }}</strong> y no recibimos tu respuesta. Como los cupos del auditorio son limitados, <strong>liberamos el tuyo</strong> para una persona de la lista de espera. La entrada con el código QR que te habíamos enviado ya no es válida.
+</p>
+<p style="font-size: 16px; color: #475569; line-height: 1.7; margin: 0 0 26px;">
+    Si todavía quieres participar, puedes seguir el simposio en <strong>modalidad virtual</strong>: te enviaremos la información de conexión por correo.
+</p>
+
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-bottom: 26px;">
+    <tr>
+        <td align="center">
+            <a href="{{ rsvp_url }}" style="display: inline-block; background-color: #213a5c; color: #ffffff; font-size: 16px; font-weight: 600; text-decoration: none; padding: 15px 38px; border-radius: 50px;">Seguir el simposio de forma virtual</a>
+        </td>
+    </tr>
+</table>
+
+<p style="font-size: 15px; color: #475569; line-height: 1.7; margin: 0;">
+    Si crees que se trata de un error, respóndenos a este correo.
+</p>
+{% endblock %}

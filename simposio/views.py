@@ -28,8 +28,8 @@ from .forms import InscripcionForm, SimposioForm
 from .models import Asistencia, Inscripcion, Simposio
 from .utils import (
     calendar_ics, check_in, extract_ticket_uuid, format_event_dates, generate_certificate_pdf,
-    give_seats, google_calendar_links, send_certificate_emails, send_confirmation_email,
-    ticket_qr_data_uri, ticket_qr_png,
+    give_seats, google_calendar_links, release_unconfirmed_seats, send_certificate_emails,
+    send_confirmation_email, send_rsvp_emails, ticket_qr_data_uri, ticket_qr_png,
 )
 
 logger = logging.getLogger(__name__)
@@ -40,6 +40,10 @@ RATE_LIMIT_PER_HOUR = 20
 MIN_FILL_SECONDS = 3
 # Seats handed out from the waiting list per click (each one sends an e-mail).
 SEATS_PER_BATCH = 25
+# "Confirm your attendance" e-mails per click, and how long a person is left
+# alone before a reminder can go out.
+RSVP_PER_BATCH = 25
+RSVP_REMINDER_HOURS = 12
 
 
 def staff_required(view_func):
@@ -268,6 +272,74 @@ class EntradaView(TemplateView):
         return context
 
 
+class ConfirmarAsistenciaView(TemplateView):
+    """Where the "confirm your attendance" e-mail lands (in-person seats).
+
+    The answer is only written on POST, so mail scanners that open the link
+    never confirm or cancel anything. «No» frees the seat for the waiting list;
+    «virtual» frees it too and keeps the person registered online.
+    """
+    template_name = 'simposio/confirmar_asistencia.html'
+
+    def get_inscripcion(self):
+        return get_object_or_404(
+            Inscripcion.objects.select_related('simposio'), uuid=self.kwargs['uuid'],
+        )
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        inscripcion = self.get_inscripcion()
+        context.update({
+            'inscripcion': inscripcion,
+            'simposio': inscripcion.simposio,
+            'event_dates': format_event_dates(inscripcion.simposio),
+            'can_go_virtual': self._can_go_virtual(inscripcion),
+        })
+        return context
+
+    @staticmethod
+    def _can_go_virtual(inscripcion):
+        """Seat holders, and people whose seat was released in this round."""
+        return inscripcion.holds_seat or (
+            inscripcion.is_cancelled and not inscripcion.is_virtual
+            and bool(inscripcion.rsvp_sent_at)
+        )
+
+    def post(self, request, *args, **kwargs):
+        answer = request.POST.get('answer', '')
+        went_virtual = False
+        with transaction.atomic():
+            inscripcion = get_object_or_404(
+                Inscripcion.objects.select_for_update(), uuid=self.kwargs['uuid'],
+            )
+            if answer == 'si' and inscripcion.holds_seat:
+                inscripcion.rsvp_answer = Inscripcion.Rsvp.YES
+            elif answer == 'no' and inscripcion.holds_seat:
+                inscripcion.rsvp_answer = Inscripcion.Rsvp.NO
+                inscripcion.status = Inscripcion.Status.CANCELLED
+            elif answer == 'virtual' and self._can_go_virtual(inscripcion):
+                inscripcion.rsvp_answer = Inscripcion.Rsvp.VIRTUAL
+                inscripcion.modality = Inscripcion.Modality.VIRTUAL
+                inscripcion.status = Inscripcion.Status.CONFIRMED
+                went_virtual = True
+            else:
+                return redirect(inscripcion.get_rsvp_path())
+            inscripcion.rsvp_answered_at = timezone.now()
+            inscripcion.save(update_fields=[
+                'rsvp_answer', 'rsvp_answered_at', 'status', 'modality', 'updated_at',
+            ])
+        if went_virtual:
+            try:
+                send_confirmation_email(
+                    Inscripcion.objects.select_related('simposio').get(pk=inscripcion.pk)
+                )
+            except Exception:
+                logger.exception(
+                    'Fallo al enviar la confirmación virtual de la inscripción %s', inscripcion.pk,
+                )
+        return redirect(inscripcion.get_rsvp_path())
+
+
 def entrada_ics(request, uuid):
     """The symposium dates as a calendar file, worded for the registration's modality."""
     inscripcion = get_object_or_404(Inscripcion.objects.select_related('simposio'), uuid=uuid)
@@ -337,6 +409,13 @@ def _back(request, fallback='simposio_admin:list'):
     return redirect(fallback)
 
 
+# Said no, moved to virtual, or lost the seat for not answering.
+RSVP_DECLINED = (
+    Q(rsvp_answer__in=[Inscripcion.Rsvp.NO, Inscripcion.Rsvp.VIRTUAL])
+    | Q(status=Inscripcion.Status.CANCELLED, rsvp_sent_at__isnull=False)
+)
+
+
 def _filtered_inscripciones(request, simposio):
     today = timezone.localdate()
     queryset = simposio.inscripciones.annotate(
@@ -359,6 +438,16 @@ def _filtered_inscripciones(request, simposio):
         queryset = queryset.filter(status=Inscripcion.Status.WAITLIST)
     elif estado == 'canceladas':
         queryset = queryset.filter(status=Inscripcion.Status.CANCELLED)
+    elif estado in ('confirmaron', 'sin_responder', 'sin_pedir'):
+        queryset = queryset.filter(
+            status=Inscripcion.Status.CONFIRMED, modality=Inscripcion.Modality.IN_PERSON,
+        )
+        if estado == 'confirmaron':
+            queryset = queryset.filter(rsvp_answer=Inscripcion.Rsvp.YES)
+        else:
+            queryset = queryset.filter(rsvp_answer='', rsvp_sent_at__isnull=(estado == 'sin_pedir'))
+    elif estado == 'no_asisten':
+        queryset = queryset.filter(RSVP_DECLINED)
     tipo = request.GET.get('tipo', '')
     if tipo in Inscripcion.AttendeeType.values:
         queryset = queryset.filter(attendee_type=tipo)
@@ -400,7 +489,22 @@ class InscripcionListView(AdminRequiredMixin, TemplateView):
             if inscripcion.status == Inscripcion.Status.WAITLIST:
                 inscripcion.position = waitlist_ids.index(inscripcion.pk) + 1
 
+        holders = simposio.seat_holders
+        rsvp_pending = simposio.rsvp_pending
+        rsvp_unasked = holders.filter(rsvp_answer='', rsvp_sent_at__isnull=True).count()
+        rsvp_remindable = rsvp_pending.filter(
+            rsvp_sent_at__lt=timezone.now() - datetime.timedelta(hours=RSVP_REMINDER_HOURS),
+        ).count()
+
         context.update({
+            'rsvp_yes': holders.filter(rsvp_answer=Inscripcion.Rsvp.YES).count(),
+            'rsvp_pending': rsvp_pending.count(),
+            'rsvp_releasable': rsvp_pending.filter(asistencias__isnull=True).count(),
+            'rsvp_unasked': rsvp_unasked,
+            'rsvp_to_ask': min(rsvp_unasked, RSVP_PER_BATCH),
+            'rsvp_to_remind': min(rsvp_remindable, RSVP_PER_BATCH),
+            'rsvp_declined': simposio.inscripciones.filter(RSVP_DECLINED).count(),
+            'rsvp_batch': RSVP_PER_BATCH,
             'simposio': simposio,
             'event_dates': format_event_dates(simposio),
             'page_obj': page,
@@ -640,6 +744,94 @@ def dar_cupos_siguientes(request):
 
 @admin_required
 @require_POST
+def pedir_confirmaciones(request):
+    """E-mail the next batch of in-person attendees asking them to confirm.
+
+    `kind=recordatorio` re-sends to the ones who were asked and stay silent.
+    """
+    simposio = get_admin_simposio()
+    reminder = request.POST.get('kind') == 'recordatorio'
+    if reminder:
+        cutoff = timezone.now() - datetime.timedelta(hours=RSVP_REMINDER_HOURS)
+        queryset = simposio.rsvp_pending.filter(rsvp_sent_at__lt=cutoff).order_by('rsvp_sent_at', 'pk')
+    else:
+        queryset = simposio.seat_holders.filter(
+            rsvp_answer='', rsvp_sent_at__isnull=True,
+        ).order_by('pk')
+    total = queryset.count()
+    batch = list(queryset.select_related('simposio')[:RSVP_PER_BATCH])
+    if not batch:
+        messages.info(request, 'No hay a quién enviarle el correo en este momento.')
+        return _back(request)
+    sent = send_rsvp_emails(batch)
+    failed = len(batch) - len(sent)
+    if sent:
+        what = 'recordatorios' if reminder else 'correos para confirmar asistencia'
+        messages.success(request, f'Se enviaron {len(sent)} {what}.')
+    if failed:
+        messages.error(request, f'{failed} correos fallaron; se reintentarán en el siguiente envío.')
+    remaining = total - len(sent)
+    if remaining:
+        messages.info(request, f'Quedan {remaining} por enviar: pulsa el botón de nuevo.')
+    return _back(request)
+
+
+@admin_required
+@require_POST
+def pedir_confirmacion(request, pk):
+    """Ask (or remind) one person to confirm attendance."""
+    inscripcion = get_object_or_404(Inscripcion.objects.select_related('simposio'), pk=pk)
+    if not inscripcion.holds_seat:
+        messages.info(request, 'Solo se pide confirmación a quienes tienen cupo presencial.')
+    elif send_rsvp_emails([inscripcion]):
+        messages.success(request, f'Le pedimos a {inscripcion.email} que confirme su asistencia.')
+    else:
+        messages.error(request, f'No se pudo enviar el correo a {inscripcion.email}.')
+    return _back(request)
+
+
+@admin_required
+@require_POST
+def marcar_confirmada(request, pk):
+    """Record by hand an answer given by phone or chat (press again to undo)."""
+    inscripcion = get_object_or_404(Inscripcion, pk=pk)
+    if not inscripcion.holds_seat:
+        messages.info(request, 'Solo aplica a quienes tienen cupo presencial.')
+        return _back(request)
+    if inscripcion.rsvp_confirmed:
+        inscripcion.rsvp_answer, inscripcion.rsvp_answered_at = '', None
+        messages.success(request, f'Se quitó la confirmación de asistencia de {inscripcion.full_name}.')
+    else:
+        inscripcion.rsvp_answer = Inscripcion.Rsvp.YES
+        inscripcion.rsvp_answered_at = timezone.now()
+        messages.success(request, f'{inscripcion.full_name} quedó con la asistencia confirmada.')
+    inscripcion.save(update_fields=['rsvp_answer', 'rsvp_answered_at', 'updated_at'])
+    return _back(request)
+
+
+@admin_required
+@require_POST
+def liberar_sin_confirmar(request):
+    """Cancel the in-person registrations that never answered; seats go to the line."""
+    simposio = get_admin_simposio()
+    released, remaining = release_unconfirmed_seats(simposio, limit=RSVP_PER_BATCH)
+    if not released:
+        messages.info(request, 'No hay inscripciones sin responder para dar de baja.')
+        return _back(request)
+    messages.success(
+        request,
+        f'Se dieron de baja {len(released)} inscripciones que no confirmaron y se les avisó por correo. '
+        f'Hay {simposio.seats_left} cupos presenciales libres.',
+    )
+    if remaining:
+        messages.info(request, f'Quedan {remaining} sin responder: pulsa el botón de nuevo.')
+    if simposio.waitlist_count:
+        messages.info(request, 'Ya puedes dar esos cupos a la lista de espera.')
+    return _back(request)
+
+
+@admin_required
+@require_POST
 def reenviar_confirmacion(request, pk):
     inscripcion = get_object_or_404(Inscripcion.objects.select_related('simposio'), pk=pk)
     if inscripcion.is_cancelled:
@@ -703,6 +895,7 @@ def exportar_excel(request):
         ('Institución', 30), ('Profesión o cargo', 26), ('Ciudad', 18),
         ('Estado', 14), ('Inscrito el', 18), ('Días asistidos', 14),
         ('Fechas de asistencia', 26), ('Certificado enviado', 18),
+        ('Confirmó asistencia', 20),
     ]
     for col, (title, width) in enumerate(columns):
         sheet.write(0, col, title, header)
@@ -725,6 +918,10 @@ def exportar_excel(request):
         sheet.write(row, 12, len(days), yes if days else None)
         sheet.write(row, 13, ', '.join(date_format(d, 'd/m/Y') for d in days))
         sheet.write(row, 14, 'Sí' if i.certificate_sent_at else 'No')
+        if i.rsvp_answer:
+            sheet.write(row, 15, i.get_rsvp_answer_display(), yes if i.rsvp_confirmed else off)
+        elif i.rsvp_sent_at:
+            sheet.write(row, 15, 'Sin responder', wait)
 
     sheet.freeze_panes(1, 0)
     sheet.autofilter(0, 0, max(len(rows), 1), len(columns) - 1)

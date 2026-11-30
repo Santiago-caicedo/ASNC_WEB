@@ -1,0 +1,69 @@
+{% extends 'simposio/base_simposio.html' %}
+
+{% block title %}Confirma tu asistencia · {{ simposio.title }}{% endblock %}
+{% block robots %}noindex, nofollow{% endblock %}
+
+{% block content %}
+<div class="sp-page">
+    <div class="sp-wrap">
+        <div class="sp-narrow">
+            <a href="{% url 'simposio:landing' %}" class="sp-back"><i class="bi bi-arrow-left" aria-hidden="true"></i> {{ simposio.title }}</a>
+
+            <div class="sp-card">
+                {% if inscripcion.holds_seat and inscripcion.rsvp_confirmed %}
+                    <div class="sp-check" aria-hidden="true"><i class="bi bi-check-lg"></i></div>
+                    <h1>¡Gracias, {{ inscripcion.first_name }}! Tu asistencia está confirmada</h1>
+                    <p class="sp-sub">Te esperamos{% if event_dates %} el {{ event_dates }}{% endif %}{% if simposio.venue %} en {{ simposio.venue }}{% if simposio.city %}, {{ simposio.city }}{% endif %}{% endif %}. Lleva tu entrada con el código QR, en el celular o impresa.</p>
+                    <a href="{{ inscripcion.get_ticket_path }}" class="sp-btn sp-btn--navy">Ver mi entrada</a>
+
+                    <hr class="my-4">
+                    <p class="text-secondary mb-2"><strong>¿Cambiaron tus planes?</strong> Avísanos para darle tu cupo a alguien de la lista de espera.</p>
+                    <div class="d-flex flex-wrap gap-2">
+                        <form method="post">{% csrf_token %}<input type="hidden" name="answer" value="virtual">
+                            <button type="submit" class="sp-btn sp-btn--line sp-btn--sm">Prefiero seguirlo virtual</button></form>
+                        <form method="post">{% csrf_token %}<input type="hidden" name="answer" value="no">
+                            <button type="submit" class="sp-btn sp-btn--line sp-btn--sm">Ya no podré asistir</button></form>
+                    </div>
+
+                {% elif inscripcion.holds_seat %}
+                    <h1>{{ inscripcion.first_name }}, ¿nos acompañas en el auditorio?</h1>
+                    <p class="sp-sub">Tienes un cupo presencial en el <strong>{{ simposio.title }}</strong>{% if event_dates %}, el {{ event_dates }}{% endif %}{% if simposio.venue %}, en {{ simposio.venue }}{% if simposio.city %}, {{ simposio.city }}{% endif %}{% endif %}. Los cupos del auditorio son limitados y hay personas en lista de espera: cuéntanos si vas a asistir.</p>
+
+                    <form method="post" class="mb-3">{% csrf_token %}<input type="hidden" name="answer" value="si">
+                        <button type="submit" class="sp-btn sp-btn--gold"><i class="bi bi-check-lg" aria-hidden="true"></i> Sí, confirmo mi asistencia</button></form>
+                    <div class="d-flex flex-wrap gap-2">
+                        <form method="post">{% csrf_token %}<input type="hidden" name="answer" value="virtual">
+                            <button type="submit" class="sp-btn sp-btn--line sp-btn--sm">No podré ir, pero lo sigo virtual</button></form>
+                        <form method="post">{% csrf_token %}<input type="hidden" name="answer" value="no">
+                            <button type="submit" class="sp-btn sp-btn--line sp-btn--sm">No podré asistir</button></form>
+                    </div>
+                    <p class="text-secondary small mt-3 mb-0">Si eliges una de las dos últimas opciones, tu cupo presencial se libera para otra persona.</p>
+
+                {% elif inscripcion.is_confirmed and inscripcion.is_virtual %}
+                    <div class="sp-check" aria-hidden="true"><i class="bi bi-camera-video"></i></div>
+                    <h1>{{ inscripcion.first_name }}, {% if inscripcion.rsvp_answer %}quedaste en modalidad virtual{% else %}tu inscripción es virtual{% endif %}</h1>
+                    <p class="sp-sub">{% if inscripcion.rsvp_answer %}Gracias por avisarnos: tu cupo presencial quedó libre para otra persona. {% endif %}Antes del simposio te enviaremos a <strong>{{ inscripcion.email }}</strong> la información para conectarte.</p>
+                    <a href="{{ inscripcion.get_ticket_path }}" class="sp-btn sp-btn--navy">Ver mi inscripción</a>
+
+                {% elif inscripcion.is_waitlisted %}
+                    <div class="sp-check" aria-hidden="true"><i class="bi bi-hourglass-split"></i></div>
+                    <h1>Estás en la lista de espera</h1>
+                    <p class="sp-sub">Todavía no tienes cupo presencial (lugar número {{ inscripcion.waitlist_position }}). Si se libera uno, te enviaremos tu entrada por correo.</p>
+                    <a href="{{ inscripcion.get_ticket_path }}" class="sp-btn sp-btn--navy">Ver mi inscripción</a>
+
+                {% else %}
+                    <h1>{% if inscripcion.rsvp_answer == 'NO' %}Gracias por avisarnos, {{ inscripcion.first_name }}{% else %}Tu cupo presencial fue liberado{% endif %}</h1>
+                    <p class="sp-sub">{% if inscripcion.rsvp_answer == 'NO' %}Cancelamos tu inscripción y tu cupo quedó disponible para otra persona. Esperamos verte en una próxima ocasión.{% else %}Esta inscripción presencial ya no está activa y la entrada con el código QR dejó de ser válida.{% endif %}</p>
+                    {% if can_go_virtual %}
+                    <p class="text-secondary mb-2">Si quieres, todavía puedes seguir el simposio en línea:</p>
+                    <form method="post">{% csrf_token %}<input type="hidden" name="answer" value="virtual">
+                        <button type="submit" class="sp-btn sp-btn--navy"><i class="bi bi-camera-video" aria-hidden="true"></i> Seguir el simposio en modalidad virtual</button></form>
+                    {% else %}
+                    <p class="text-secondary mb-0">Si crees que es un error, escríbenos a <a href="mailto:info@asncol.com">info@asncol.com</a>.</p>
+                    {% endif %}
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

@@ -1,0 +1,38 @@
+{% extends 'simposio/emails/_base.html' %}
+{% load simposio_extras %}
+
+{% block title %}Confirma tu asistencia: {{ simposio.title }}{% endblock %}
+{% block heading %}{% if reminder %}Recordatorio: confirma tu asistencia{% else %}Confirma tu asistencia{% endif %}{% endblock %}
+
+{% block body %}
+<p style="font-size: 18px; color: #1B2A41; margin: 0 0 16px;">Hola <strong>{{ inscripcion.first_name }}</strong>,</p>
+<p style="font-size: 16px; color: #475569; line-height: 1.7; margin: 0 0 22px;">
+    {% if reminder %}Aún no recibimos tu respuesta. {% endif %}Se acerca el <strong>{{ simposio.title }}</strong> y tienes un <strong>cupo presencial</strong> reservado. Como los cupos del auditorio son limitados y hay personas en lista de espera, necesitamos que nos confirmes si vas a asistir.
+</p>
+
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-bottom: 26px; font-size: 15px;">
+    <tr>
+        <td style="padding: 10px 0; color: #64748b; border-bottom: 1px solid #e2e8f0; width: 110px;">Cuándo</td>
+        <td style="padding: 10px 0; color: #1B2A41; font-weight: 600; border-bottom: 1px solid #e2e8f0;">{% event_dates simposio as dates %}{% if dates %}{{ dates|capfirst }}{% if simposio.schedule_text %} · {{ simposio.schedule_text }}{% endif %}{% else %}Fecha por confirmar{% endif %}</td>
+    </tr>
+    <tr>
+        <td style="padding: 10px 0; color: #64748b;">Dónde</td>
+        <td style="padding: 10px 0; color: #1B2A41; font-weight: 600;">{% if simposio.venue or simposio.city %}{{ simposio.venue }}{% if simposio.venue and simposio.city %}, {% endif %}{{ simposio.city }}{% else %}Lugar por confirmar{% endif %}</td>
+    </tr>
+</table>
+
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-bottom: 14px;">
+    <tr>
+        <td align="center">
+            <a href="{{ rsvp_url }}" style="display: inline-block; background-color: #f4c343; color: #1B2A41; font-size: 17px; font-weight: 700; text-decoration: none; padding: 16px 40px; border-radius: 50px;">Confirmar mi asistencia</a>
+        </td>
+    </tr>
+</table>
+<p style="font-size: 14px; color: #64748b; line-height: 1.7; margin: 0 0 26px; text-align: center;">
+    ¿No podrás ir? En <a href="{{ rsvp_url }}" style="color: #213a5c; font-weight: 600;">el mismo enlace</a> puedes liberar tu cupo o pasarte a la modalidad virtual.
+</p>
+
+<p style="font-size: 15px; color: #475569; line-height: 1.7; margin: 0;">
+    <strong>Importante:</strong> responde lo antes posible. Los cupos presenciales que no se confirmen se liberarán para las personas que están en la lista de espera.
+</p>
+{% endblock %}

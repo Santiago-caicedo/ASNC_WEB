@@ -43,6 +43,41 @@
         </div>
     </div>
 
+    <div class="spp-state spp-rsvp">
+        <div class="spp-rsvp-text">
+            <i class="bi bi-envelope-check me-1"></i><strong>Confirmación de asistencia presencial:</strong>
+            {% if not rsvp_yes and not rsvp_pending and not rsvp_declined %}
+                todavía no se ha pedido. Envía un correo a quienes tienen cupo presencial para que confirmen si van a asistir; quien diga que no libera su cupo para la lista de espera. Se envían de {{ rsvp_batch }} en {{ rsvp_batch }}.
+            {% else %}
+                <a href="?estado=confirmaron"><strong>{{ rsvp_yes }}</strong> confirmaron</a> ·
+                <a href="?estado=sin_responder"><strong>{{ rsvp_pending }}</strong> sin responder</a> ·
+                <a href="?estado=sin_pedir"><strong>{{ rsvp_unasked }}</strong> sin pedir</a> ·
+                <a href="?estado=no_asisten"><strong>{{ rsvp_declined }}</strong> no asistirán</a>.
+                {% if rsvp_pending %}A quienes no respondan puedes darlos de baja para pasar sus cupos a la lista de espera.{% endif %}
+            {% endif %}
+        </div>
+        <div class="spp-rsvp-actions">
+            {% if rsvp_to_ask %}
+            <form method="post" action="{% url 'simposio_admin:pedir_confirmaciones' %}">
+                {% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}">
+                <button type="submit" class="btn btn-sm btn-primary rounded-pill px-3">Pedir confirmación a {% if rsvp_to_ask == 1 %}1 persona{% else %}{% if rsvp_unasked > rsvp_to_ask %}las siguientes {% endif %}{{ rsvp_to_ask }}{% endif %}</button>
+            </form>
+            {% endif %}
+            {% if rsvp_to_remind %}
+            <form method="post" action="{% url 'simposio_admin:pedir_confirmaciones' %}">
+                {% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}"><input type="hidden" name="kind" value="recordatorio">
+                <button type="submit" class="btn btn-sm btn-outline-primary rounded-pill px-3">Enviar recordatorio a {{ rsvp_to_remind }}</button>
+            </form>
+            {% endif %}
+            {% if rsvp_releasable %}
+            <form method="post" action="{% url 'simposio_admin:liberar_sin_confirmar' %}" onsubmit="return confirm('Se cancelarán las inscripciones presenciales que no han respondido (hasta {{ rsvp_batch }} por clic) y se les avisará por correo. Sus cupos quedarán libres para la lista de espera. ¿Continuar?');">
+                {% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}">
+                <button type="submit" class="btn btn-sm btn-outline-danger rounded-pill px-3">Dar de baja a quienes no respondieron ({{ rsvp_releasable }})</button>
+            </form>
+            {% endif %}
+        </div>
+    </div>
+
     <div class="spp-state">
         <span><i class="bi bi-hourglass-split me-1"></i><strong>Lista de espera presencial:</strong>
             {% if not waitlist_count and not simposio.is_full %}
@@ -96,6 +131,10 @@
                 <option value="">Todos</option>
                 <option value="asistieron" {% if estado == 'asistieron' %}selected{% endif %}>Con asistencia</option>
                 <option value="sin_asistencia" {% if estado == 'sin_asistencia' %}selected{% endif %}>Sin asistencia</option>
+                <option value="confirmaron" {% if estado == 'confirmaron' %}selected{% endif %}>Confirmaron asistencia</option>
+                <option value="sin_responder" {% if estado == 'sin_responder' %}selected{% endif %}>Sin responder la confirmación</option>
+                <option value="sin_pedir" {% if estado == 'sin_pedir' %}selected{% endif %}>Sin pedirles confirmación</option>
+                <option value="no_asisten" {% if estado == 'no_asisten' %}selected{% endif %}>No asistirán (cupo liberado)</option>
                 <option value="espera" {% if estado == 'espera' %}selected{% endif %}>Lista de espera</option>
                 <option value="canceladas" {% if estado == 'canceladas' %}selected{% endif %}>Canceladas</option>
             </select>
@@ -143,6 +182,13 @@
                             {% else %}
                                 <span class="spp-tag">Sin registrar</span>
                             {% endif %}
+                            {% if i.rsvp_answer %}
+                                <div class="spp-sub {% if i.rsvp_confirmed %}spp-rsvp-yes{% endif %}">{% if i.rsvp_confirmed %}<i class="bi bi-check-circle-fill"></i> {% endif %}{{ i.get_rsvp_answer_display }}</div>
+                            {% elif i.rsvp_pending %}
+                                <div class="spp-sub spp-rsvp-wait">Sin responder · se le pidió el {{ i.rsvp_sent_at|date:"j M" }}</div>
+                            {% elif i.is_cancelled and i.rsvp_sent_at %}
+                                <div class="spp-sub">No confirmó: cupo liberado</div>
+                            {% endif %}
                         </td>
                         <td class="text-end">
                             <div class="dropdown">
@@ -164,6 +210,16 @@
                                         <form method="post" action="{% url 'simposio_admin:reenviar' i.pk %}">{% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}">
                                             <button type="submit" class="dropdown-item">Reenviar confirmación por correo</button></form>
                                     </li>
+                                    {% if i.holds_seat %}
+                                    <li>
+                                        <form method="post" action="{% url 'simposio_admin:pedir_confirmacion' i.pk %}">{% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}">
+                                            <button type="submit" class="dropdown-item">{% if i.rsvp_sent_at %}Volver a pedirle que confirme asistencia{% else %}Pedirle que confirme asistencia{% endif %}</button></form>
+                                    </li>
+                                    <li>
+                                        <form method="post" action="{% url 'simposio_admin:marcar_confirmada' i.pk %}">{% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}">
+                                            <button type="submit" class="dropdown-item">{% if i.rsvp_confirmed %}Quitar la confirmación de asistencia{% else %}Marcar que confirmó asistencia{% endif %}</button></form>
+                                    </li>
+                                    {% endif %}
                                     {% if i.hoy %}
                                     <li>
                                         <form method="post" action="{% url 'simposio_admin:asistencia_quitar' i.pk %}">{% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}">

@@ -19,6 +19,12 @@
                 <div class="sp-alert sp-alert--error" role="alert">Esta inscripción fue cancelada y la entrada ya no es válida. Si crees que es un error, escríbenos a <a href="mailto:info@asncol.com">info@asncol.com</a>.</div>
             {% endif %}
 
+            {% if inscripcion.rsvp_pending %}
+                <div class="sp-alert sp-alert--info sp-noprint" role="status"><strong>¿Vas a asistir?</strong> Confirma tu asistencia presencial para conservar tu cupo. <a href="{{ inscripcion.get_rsvp_path }}"><strong>Confirmar ahora</strong></a></div>
+            {% elif inscripcion.holds_seat and inscripcion.rsvp_confirmed %}
+                <div class="sp-alert sp-alert--info sp-noprint" role="status"><i class="bi bi-check-circle-fill" aria-hidden="true"></i> Asistencia confirmada. Si cambian tus planes, <a href="{{ inscripcion.get_rsvp_path }}">avísanos aquí</a> para liberar tu cupo.</div>
+            {% endif %}
+
             <article class="sp-ticket">
                 <header class="sp-ticket-head">
                     <small>{% if inscripcion.is_virtual %}Inscripción virtual{% elif inscripcion.is_waitlisted %}Lista de espera{% else %}Entrada{% endif %} · Asociación Nuclear Colombiana</small>

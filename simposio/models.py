@@ -165,6 +165,18 @@ class Simposio(models.Model):
         ).order_by('created_at', 'pk')
 
     @property
+    def seat_holders(self):
+        """Confirmed in-person registrations: the ones that fill the room."""
+        return self.inscripciones.filter(
+            status=Inscripcion.Status.CONFIRMED, modality=Inscripcion.Modality.IN_PERSON,
+        )
+
+    @property
+    def rsvp_pending(self):
+        """Seat holders asked to confirm attendance who have not answered."""
+        return self.seat_holders.filter(rsvp_sent_at__isnull=False, rsvp_answer='')
+
+    @property
     def waitlist_count(self):
         return self.waitlist.count()
 
@@ -456,6 +468,11 @@ class Inscripcion(models.Model):
         IN_PERSON = 'PRESENCIAL', 'Presencial'
         VIRTUAL = 'VIRTUAL', 'Virtual'
 
+    class Rsvp(models.TextChoices):
+        YES = 'YES', 'Confirmó que asiste'
+        VIRTUAL = 'VIRTUAL', 'Pasó a virtual'
+        NO = 'NO', 'No asistirá'
+
     class DocumentType(models.TextChoices):
         CC = 'CC', 'Cédula de ciudadanía'
         CE = 'CE', 'Cédula de extranjería'
@@ -496,6 +513,14 @@ class Inscripcion(models.Model):
     )
     confirmation_sent_at = models.DateTimeField(null=True, blank=True)
     certificate_sent_at = models.DateTimeField(null=True, blank=True)
+    # "Will you really come?" round before the event (in person only): when we
+    # asked last, what the person answered and when.
+    rsvp_sent_at = models.DateTimeField(null=True, blank=True)
+    rsvp_answer = models.CharField(
+        'Confirmación de asistencia', max_length=10,
+        choices=Rsvp.choices, blank=True, default='', db_index=True,
+    )
+    rsvp_answered_at = models.DateTimeField(null=True, blank=True)
     ip_address = models.GenericIPAddressField(null=True, blank=True)
     created_at = models.DateTimeField('Inscrito el', auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -553,6 +578,26 @@ class Inscripcion(models.Model):
     @property
     def is_virtual(self):
         return self.modality == self.Modality.VIRTUAL
+
+    @property
+    def holds_seat(self):
+        """Confirmed and in person: the registrations that fill the room."""
+        return self.is_confirmed and not self.is_virtual
+
+    @property
+    def rsvp_confirmed(self):
+        return self.rsvp_answer == self.Rsvp.YES
+
+    @property
+    def rsvp_pending(self):
+        """Asked to confirm attendance and still silent."""
+        return self.holds_seat and bool(self.rsvp_sent_at) and not self.rsvp_answer
+
+    def get_rsvp_path(self):
+        return reverse('simposio:confirmar_asistencia', kwargs={'uuid': self.uuid})
+
+    def get_rsvp_url(self):
+        return self._absolute(self.get_rsvp_path())
 
     @property
     def days_attended(self):

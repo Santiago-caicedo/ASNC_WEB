@@ -483,6 +483,148 @@ class ListaDeEsperaTests(Base):
         self.assertEqual(code, 'waitlist')
 
 
+class ConfirmacionDeAsistenciaTests(Base):
+    def setUp(self):
+        super().setUp()
+        abrir(self.simposio, capacity=2)
+        self.ana = inscribir(self.simposio, email='ana@example.com')
+        self.luis = inscribir(self.simposio, email='luis@example.com', first_name='Luis')
+        self.virtual = inscribir(self.simposio, email='vir@example.com', modality='VIRTUAL')
+        self.espera = inscribir(self.simposio, email='uno@example.com', status=Inscripcion.Status.WAITLIST)
+        self.client.force_login(self.admin)
+
+    def pedir(self, **data):
+        return self.client.post(reverse('simposio_admin:pedir_confirmaciones'), data)
+
+    def responder(self, inscripcion, answer):
+        return self.client.post(inscripcion.get_rsvp_path(), {'answer': answer})
+
+    def test_se_pide_solo_a_quienes_tienen_cupo_presencial(self):
+        self.pedir()
+        self.assertEqual(sorted(m.to[0] for m in mail.outbox), ['ana@example.com', 'luis@example.com'])
+        self.assertIn('Confirma tu asistencia', mail.outbox[0].subject)
+        self.assertIn(self.ana.get_rsvp_path(), mail.outbox[0].alternatives[0][0])
+        self.ana.refresh_from_db()
+        self.assertTrue(self.ana.rsvp_pending)
+        # Nobody is asked twice by the same button.
+        self.pedir()
+        self.assertEqual(len(mail.outbox), 2)
+
+    def test_abrir_el_enlace_no_responde_nada(self):
+        self.pedir()
+        self.client.logout()
+        response = self.client.get(self.ana.get_rsvp_path())
+        self.assertContains(response, 'Sí, confirmo mi asistencia')
+        self.ana.refresh_from_db()
+        self.assertEqual(self.ana.rsvp_answer, '')
+
+    def test_confirmar_conserva_el_cupo(self):
+        self.pedir()
+        self.client.logout()
+        self.responder(self.ana, 'si')
+        self.ana.refresh_from_db()
+        self.assertTrue(self.ana.rsvp_confirmed)
+        self.assertTrue(self.ana.holds_seat)
+        self.assertContains(self.client.get(self.ana.get_rsvp_path()), 'Tu asistencia está confirmada')
+
+    def test_decir_que_no_libera_el_cupo(self):
+        self.client.logout()
+        self.responder(self.ana, 'no')
+        self.ana.refresh_from_db()
+        self.assertTrue(self.ana.is_cancelled)
+        self.assertEqual(self.simposio.seats_left, 1)
+        # The freed seat can go to the waiting list.
+        self.client.force_login(self.admin)
+        self.client.post(reverse('simposio_admin:dar_cupos_siguientes'))
+        self.espera.refresh_from_db()
+        self.assertTrue(self.espera.is_confirmed)
+
+    def test_pasarse_a_virtual_libera_el_cupo_y_sigue_inscrito(self):
+        self.client.logout()
+        self.responder(self.ana, 'virtual')
+        self.ana.refresh_from_db()
+        self.assertTrue(self.ana.is_confirmed)
+        self.assertTrue(self.ana.is_virtual)
+        self.assertEqual(self.simposio.seats_left, 1)
+        self.assertIn('Inscripción virtual confirmada', mail.outbox[-1].subject)
+
+    def test_lista_de_espera_y_virtuales_no_pueden_confirmar_cupo(self):
+        self.client.logout()
+        self.responder(self.espera, 'si')
+        self.responder(self.virtual, 'no')
+        self.espera.refresh_from_db()
+        self.virtual.refresh_from_db()
+        self.assertTrue(self.espera.is_waitlisted)
+        self.assertEqual(self.espera.rsvp_answer, '')
+        self.assertTrue(self.virtual.is_confirmed)
+
+    def test_portal_cuenta_y_filtra(self):
+        self.pedir()
+        self.responder(self.ana, 'si')
+        response = self.client.get(reverse('simposio_admin:list'))
+        self.assertEqual(response.context['rsvp_yes'], 1)
+        self.assertEqual(response.context['rsvp_pending'], 1)
+        self.assertEqual(response.context['rsvp_unasked'], 0)
+        self.assertEqual(response.context['rsvp_to_remind'], 0)  # asked a moment ago
+        rows = self.client.get(reverse('simposio_admin:list'), {'estado': 'sin_responder'}).context['page_obj']
+        self.assertEqual([r.email for r in rows], ['luis@example.com'])
+        rows = self.client.get(reverse('simposio_admin:list'), {'estado': 'confirmaron'}).context['page_obj']
+        self.assertEqual([r.email for r in rows], ['ana@example.com'])
+        self.assertEqual(
+            self.client.get(reverse('simposio_admin:export_excel'), {'estado': 'sin_responder'}).status_code, 200,
+        )
+
+    def test_recordatorio_solo_tras_unas_horas(self):
+        self.pedir()
+        self.pedir(kind='recordatorio')
+        self.assertEqual(len(mail.outbox), 2)
+        Inscripcion.objects.filter(pk=self.luis.pk).update(rsvp_sent_at=timezone.now() - timedelta(hours=13))
+        self.pedir(kind='recordatorio')
+        self.assertEqual(len(mail.outbox), 3)
+        self.assertEqual(mail.outbox[-1].to, ['luis@example.com'])
+        self.assertIn('Recordatorio', mail.outbox[-1].subject)
+
+    def test_dar_de_baja_a_quienes_no_respondieron(self):
+        self.pedir()
+        self.responder(self.ana, 'si')
+        mail.outbox.clear()
+        self.client.post(reverse('simposio_admin:liberar_sin_confirmar'))
+        self.ana.refresh_from_db()
+        self.luis.refresh_from_db()
+        self.assertTrue(self.ana.is_confirmed)
+        self.assertTrue(self.luis.is_cancelled)
+        self.assertEqual(mail.outbox[0].to, ['luis@example.com'])
+        self.assertIn('Liberamos tu cupo', mail.outbox[0].subject)
+        rows = self.client.get(reverse('simposio_admin:list'), {'estado': 'no_asisten'}).context['page_obj']
+        self.assertEqual([r.email for r in rows], ['luis@example.com'])
+        # The person can still follow online from the link in that e-mail.
+        self.client.logout()
+        self.assertContains(self.client.get(self.luis.get_rsvp_path()), 'modalidad virtual')
+        self.responder(self.luis, 'virtual')
+        self.luis.refresh_from_db()
+        self.assertTrue(self.luis.is_confirmed and self.luis.is_virtual)
+
+    def test_a_quien_no_se_le_pidio_no_se_le_da_de_baja(self):
+        self.client.post(reverse('simposio_admin:liberar_sin_confirmar'))
+        self.ana.refresh_from_db()
+        self.assertTrue(self.ana.is_confirmed)
+
+    def test_marcar_a_mano_y_pedir_a_una_persona(self):
+        self.client.post(reverse('simposio_admin:marcar_confirmada', args=[self.ana.pk]))
+        self.ana.refresh_from_db()
+        self.assertTrue(self.ana.rsvp_confirmed)
+        self.client.post(reverse('simposio_admin:pedir_confirmacion', args=[self.luis.pk]))
+        self.assertEqual(mail.outbox[-1].to, ['luis@example.com'])
+        self.client.post(reverse('simposio_admin:pedir_confirmacion', args=[self.virtual.pk]))
+        self.assertEqual(len(mail.outbox), 1)
+
+    def test_acciones_solo_para_administradores(self):
+        self.client.force_login(self.staff)
+        self.pedir()
+        self.client.post(reverse('simposio_admin:liberar_sin_confirmar'))
+        self.assertEqual(len(mail.outbox), 0)
+
+
 class CertificadoTests(Base):
     def setUp(self):
         super().setUp()

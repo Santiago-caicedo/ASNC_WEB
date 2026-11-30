@@ -249,6 +249,92 @@ def send_waitlist_email(inscripcion):
     inscripcion.save(update_fields=['confirmation_sent_at', 'updated_at'])
 
 
+def _send_batch(inscripciones, build):
+    """Send one e-mail per registration over a single SMTP connection.
+
+    `build(inscripcion)` returns (subject, html). Returns the registrations
+    whose e-mail went out; failures are logged and left for a retry.
+    """
+    sent = []
+    if not inscripciones:
+        return sent
+    connection = get_connection()
+    try:
+        connection.open()
+        for inscripcion in inscripciones:
+            subject, html = build(inscripcion)
+            email = EmailMultiAlternatives(
+                subject=subject,
+                body=strip_tags(html),
+                from_email=_from_email(),
+                to=[inscripcion.email],
+                connection=connection,
+            )
+            email.attach_alternative(html, 'text/html')
+            try:
+                email.send(fail_silently=False)
+            except Exception:
+                logger.exception('No se pudo enviar el correo de la inscripción %s', inscripcion.pk)
+                continue
+            sent.append(inscripcion)
+    finally:
+        connection.close()
+    return sent
+
+
+def send_rsvp_emails(inscripciones):
+    """Ask in-person attendees to confirm they will come (or free their seat).
+
+    A registration that was already asked gets the same e-mail worded as a
+    reminder. Returns the registrations that were e-mailed.
+    """
+    def build(inscripcion):
+        simposio = inscripcion.simposio
+        reminder = bool(inscripcion.rsvp_sent_at)
+        html = render_to_string('simposio/emails/confirmar_asistencia.html', {
+            'inscripcion': inscripcion,
+            'simposio': simposio,
+            'rsvp_url': inscripcion.get_rsvp_url(),
+            'reminder': reminder,
+        })
+        prefix = 'Recordatorio: confirma' if reminder else 'Confirma'
+        return f'{prefix} tu asistencia presencial al {simposio.title}', html
+
+    sent = _send_batch([i for i in inscripciones if i.holds_seat], build)
+    now = timezone.now()
+    for inscripcion in sent:
+        inscripcion.rsvp_sent_at = now
+        inscripcion.save(update_fields=['rsvp_sent_at', 'updated_at'])
+    return sent
+
+
+def release_unconfirmed_seats(simposio, limit=25):
+    """Cancel in-person registrations that never answered the confirmation e-mail.
+
+    Frees their seats for the waiting list and tells each person by e-mail
+    (they can still follow the symposium online). Returns (released, remaining).
+    """
+    with transaction.atomic():
+        Simposio.objects.select_for_update().get(pk=simposio.pk)
+        pending = simposio.rsvp_pending.filter(asistencias__isnull=True)
+        total = pending.count()
+        released = list(pending.order_by('rsvp_sent_at', 'pk')[:limit])
+        for inscripcion in released:
+            inscripcion.status = Inscripcion.Status.CANCELLED
+            inscripcion.save(update_fields=['status', 'updated_at'])
+
+    def build(inscripcion):
+        html = render_to_string('simposio/emails/cupo_liberado.html', {
+            'inscripcion': inscripcion,
+            'simposio': simposio,
+            'rsvp_url': inscripcion.get_rsvp_url(),
+        })
+        return f'Liberamos tu cupo presencial: {simposio.title}', html
+
+    _send_batch(released, build)
+    return released, total - len(released)
+
+
 def give_seats(simposio, inscripciones):
     """Move people off the waiting list while there are free seats.
 

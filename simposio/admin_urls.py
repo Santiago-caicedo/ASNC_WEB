@@ -23,4 +23,10 @@ urlpatterns = [
     # Waiting list
     path('inscripciones/<int:pk>/dar-cupo/', views.dar_cupo, name='dar_cupo'),
     path('lista-de-espera/dar-cupos/', views.dar_cupos_siguientes, name='dar_cupos_siguientes'),
+
+    # "Will you really come?" round before the event
+    path('confirmacion/pedir/', views.pedir_confirmaciones, name='pedir_confirmaciones'),
+    path('confirmacion/liberar/', views.liberar_sin_confirmar, name='liberar_sin_confirmar'),
+    path('inscripciones/<int:pk>/confirmacion/pedir/', views.pedir_confirmacion, name='pedir_confirmacion'),
+    path('inscripciones/<int:pk>/confirmacion/marcar/', views.marcar_confirmada, name='marcar_confirmada'),
 ]
