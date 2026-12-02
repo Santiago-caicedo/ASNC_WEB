@@ -406,8 +406,8 @@ class Simposio(models.Model):
     # it, `SPEAKERS_LAST` close it and everyone else goes in between, shuffled on
     # every page load.
     SPEAKERS_FIRST = (
-        'rafael-fragozo', 'fanny-guerrero-maya', 'carlos-cardenas', 'mauricio-lopez', 'dario-cruz',
-        'karen-ibarra', 'diana-montana', 'santiago-caicedo',
+        'rafael-fragozo', 'fanny-guerrero-maya', 'carlos-cardenas', 'juan-pablo-parra', 'mauricio-lopez',
+        'dario-cruz', 'karen-ibarra', 'diana-montana', 'santiago-caicedo',
         # The allies' managers.
         'mauricio-penaloza', 'carlos-alberto-vega-pacheco',
         'luis-eduardo-jaimes',

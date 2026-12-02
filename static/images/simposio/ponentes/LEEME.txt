@@ -14,6 +14,7 @@ Nombres esperados con la agenda actual:
   luis-eduardo-jaimes.jpg   (Luis Eduardo Jaimes)
   diana-montana.jpg   (Diana Montaña)
   carlos-cardenas.jpg   (Carlos Cárdenas)
+  juan-pablo-parra.jpg   (Juan Pablo Parra)
   christian-moreno.jpg   (Christian Moreno)
   dario-cruz.jpg   (Darío Cruz)
   adriana-rincon.jpg   (Adriana Rincón)
