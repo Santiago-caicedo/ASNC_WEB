@@ -41,7 +41,7 @@
                             <dd>{{ inscripcion.get_modality_display }}{% if inscripcion.is_waitlisted %} · en lista de espera{% endif %}</dd>
                             {% if inscripcion.is_virtual %}
                             <dt>Conexión</dt>
-                            <dd>Te enviaremos el enlace por correo antes del evento.</dd>
+                            <dd>{% if simposio.virtual_url and inscripcion.status == 'CONFIRMED' %}<a href="{{ simposio.virtual_url }}" target="_blank" rel="noopener">Entrar a la transmisión</a>{% if simposio.virtual_details %}<br><span class="fw-normal text-secondary">{{ simposio.virtual_details|linebreaksbr }}</span>{% endif %}{% else %}Te enviaremos el enlace por correo antes del evento.{% endif %}</dd>
                             {% else %}
                             <dt>Dónde</dt>
                             <dd>{% if simposio.venue or simposio.city %}{{ simposio.venue }}{% if simposio.venue and simposio.city %}, {% endif %}{{ simposio.city }}{% if simposio.address %}<br><span class="fw-normal text-secondary">{{ simposio.address }}</span>{% endif %}{% else %}Lugar por confirmar{% endif %}</dd>

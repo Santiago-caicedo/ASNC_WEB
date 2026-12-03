@@ -24,6 +24,9 @@ urlpatterns = [
     path('inscripciones/<int:pk>/dar-cupo/', views.dar_cupo, name='dar_cupo'),
     path('lista-de-espera/dar-cupos/', views.dar_cupos_siguientes, name='dar_cupos_siguientes'),
 
+    # Connection link for virtual attendees
+    path('conexion/enviar/', views.enviar_conexion, name='enviar_conexion'),
+
     # "Will you really come?" round before the event
     path('confirmacion/pedir/', views.pedir_confirmaciones, name='pedir_confirmaciones'),
     path('confirmacion/liberar/', views.liberar_sin_confirmar, name='liberar_sin_confirmar'),

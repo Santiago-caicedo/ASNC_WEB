@@ -29,7 +29,7 @@ from .models import Asistencia, Inscripcion, Simposio
 from .utils import (
     calendar_ics, check_in, extract_ticket_uuid, format_event_dates, generate_certificate_pdf,
     give_seats, google_calendar_links, release_unconfirmed_seats, send_certificate_emails,
-    send_confirmation_email, send_rsvp_emails, ticket_qr_data_uri, ticket_qr_png,
+    send_confirmation_email, send_rsvp_emails, send_virtual_link_emails, ticket_qr_data_uri, ticket_qr_png,
 )
 
 logger = logging.getLogger(__name__)
@@ -496,7 +496,11 @@ class InscripcionListView(AdminRequiredMixin, TemplateView):
             rsvp_sent_at__lt=timezone.now() - datetime.timedelta(hours=RSVP_REMINDER_HOURS),
         ).count()
 
+        virtual_unsent = simposio.virtual_attendees.filter(virtual_link_sent_at__isnull=True).count()
         context.update({
+            'virtual_unsent': virtual_unsent,
+            'virtual_to_send': min(virtual_unsent, RSVP_PER_BATCH),
+            'virtual_sent': simposio.virtual_attendees.filter(virtual_link_sent_at__isnull=False).count(),
             'rsvp_yes': holders.filter(rsvp_answer=Inscripcion.Rsvp.YES).count(),
             'rsvp_pending': rsvp_pending.count(),
             'rsvp_releasable': rsvp_pending.filter(asistencias__isnull=True).count(),
@@ -768,6 +772,37 @@ def pedir_confirmaciones(request):
     if sent:
         what = 'recordatorios' if reminder else 'correos para confirmar asistencia'
         messages.success(request, f'Se enviaron {len(sent)} {what}.')
+    if failed:
+        messages.error(request, f'{failed} correos fallaron; se reintentarán en el siguiente envío.')
+    remaining = total - len(sent)
+    if remaining:
+        messages.info(request, f'Quedan {remaining} por enviar: pulsa el botón de nuevo.')
+    return _back(request)
+
+
+@admin_required
+@require_POST
+def enviar_conexion(request):
+    """E-mail the connection link to the next batch of virtual attendees.
+
+    `kind=todos` starts over, so everyone gets it again (e.g. the link changed).
+    """
+    simposio = get_admin_simposio()
+    if not simposio.virtual_url:
+        messages.error(request, 'Primero guarda el enlace de conexión virtual en la configuración.')
+        return _back(request)
+    if request.POST.get('kind') == 'todos':
+        simposio.virtual_attendees.update(virtual_link_sent_at=None)
+    queryset = simposio.virtual_attendees.filter(virtual_link_sent_at__isnull=True).order_by('pk')
+    total = queryset.count()
+    batch = list(queryset.select_related('simposio')[:RSVP_PER_BATCH])
+    if not batch:
+        messages.info(request, 'Todos los inscritos virtuales ya tienen el enlace de conexión.')
+        return _back(request)
+    sent = send_virtual_link_emails(batch)
+    failed = len(batch) - len(sent)
+    if sent:
+        messages.success(request, f'Se envió el enlace de conexión a {len(sent)} inscritos virtuales.')
     if failed:
         messages.error(request, f'{failed} correos fallaron; se reintentarán en el siguiente envío.')
     remaining = total - len(sent)

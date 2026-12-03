@@ -96,6 +96,7 @@ class SimposioForm(forms.ModelForm):
             'venue', 'address', 'city',
             'agenda',
             'capacity', 'is_published', 'registration_open',
+            'virtual_url', 'virtual_details',
             'certificates_enabled', 'certificate_min_days', 'certificate_hours',
             'signer_name', 'signer_role',
         ]
@@ -103,6 +104,7 @@ class SimposioForm(forms.ModelForm):
             'starts_on': forms.DateInput(attrs={'type': 'date'}, format='%Y-%m-%d'),
             'ends_on': forms.DateInput(attrs={'type': 'date'}, format='%Y-%m-%d'),
             'description': forms.Textarea(attrs={'rows': 6}),
+            'virtual_details': forms.Textarea(attrs={'rows': 3}),
             'agenda': forms.Textarea(attrs={
                 'rows': 10,
                 'placeholder': 'Día 1\n8:00 a. m. | Registro y acreditación |\n9:00 a. m. | Conferencia inaugural | Nombre del ponente',

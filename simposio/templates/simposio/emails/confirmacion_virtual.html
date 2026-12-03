@@ -7,7 +7,7 @@
 {% block body %}
 <p style="font-size: 18px; color: #1B2A41; margin: 0 0 16px;">Hola <strong>{{ inscripcion.first_name }}</strong>,</p>
 <p style="font-size: 16px; color: #475569; line-height: 1.7; margin: 0 0 26px;">
-    Tu inscripción al <strong>{{ simposio.title }}</strong> en modalidad <strong>virtual</strong> quedó confirmada. Antes del evento te enviaremos a este correo la información de conexión.
+    Tu inscripción al <strong>{{ simposio.title }}</strong> en modalidad <strong>virtual</strong> quedó confirmada.{% if simposio.virtual_url %} Aquí tienes el enlace para conectarte.{% else %} Antes del evento te enviaremos a este correo la información de conexión.{% endif %}
 </p>
 
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-bottom: 28px; font-size: 15px;">
@@ -21,7 +21,7 @@
     </tr>
     <tr>
         <td style="padding: 10px 0; color: #64748b;">Conexión</td>
-        <td style="padding: 10px 0; color: #1B2A41; font-weight: 600;">Te la enviaremos por correo antes del evento</td>
+        <td style="padding: 10px 0; color: #1B2A41; font-weight: 600;">{% if simposio.virtual_url %}<a href="{{ simposio.virtual_url }}" style="color: #213a5c;">{{ simposio.virtual_url }}</a>{% if simposio.virtual_details %}<br><span style="font-weight: 400; color: #475569;">{{ simposio.virtual_details|linebreaksbr }}</span>{% endif %}{% else %}Te la enviaremos por correo antes del evento{% endif %}</td>
     </tr>
 </table>
 

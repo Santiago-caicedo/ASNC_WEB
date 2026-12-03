@@ -45,6 +45,36 @@
 
     <div class="spp-state spp-rsvp">
         <div class="spp-rsvp-text">
+            <i class="bi bi-camera-video me-1"></i><strong>Conexión virtual:</strong>
+            {% if not simposio.virtual_url %}
+                todavía no hay enlace. Guárdalo en la configuración y desde aquí podrás enviarlo a los {{ total_virtual }} inscritos virtuales.
+            {% else %}
+                <span class="spp-rsvp-yes">{{ virtual_sent }} ya lo recibieron</span> ·
+                <span class="spp-rsvp-wait">{{ virtual_unsent }} sin enviar</span>.
+                Enlace: <a href="{{ simposio.virtual_url }}" target="_blank" rel="noopener">{{ simposio.virtual_url }}</a>.
+                El correo sale de {{ rsvp_batch }} en {{ rsvp_batch }}.
+            {% endif %}
+        </div>
+        <div class="spp-rsvp-actions">
+            {% if not simposio.virtual_url %}
+            <a href="{% url 'simposio_admin:config' %}" class="btn btn-sm btn-outline-primary rounded-pill px-3">Poner el enlace</a>
+            {% elif virtual_to_send %}
+            <form method="post" action="{% url 'simposio_admin:enviar_conexion' %}">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-sm btn-primary rounded-pill px-3">Enviar el enlace a {% if virtual_to_send == 1 %}1 persona{% else %}las siguientes {{ virtual_to_send }}{% endif %}</button>
+            </form>
+            {% elif virtual_sent %}
+            <form method="post" action="{% url 'simposio_admin:enviar_conexion' %}" onsubmit="return confirm('Todos los inscritos virtuales volverán a recibir el correo con el enlace. ¿Continuar?');">
+                {% csrf_token %}
+                <input type="hidden" name="kind" value="todos">
+                <button type="submit" class="btn btn-sm btn-outline-primary rounded-pill px-3">Enviarlo de nuevo a todos</button>
+            </form>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="spp-state spp-rsvp">
+        <div class="spp-rsvp-text">
             <i class="bi bi-envelope-check me-1"></i><strong>Confirmación de asistencia presencial:</strong>
             {% if not rsvp_yes and not rsvp_pending and not rsvp_declined %}
                 todavía no se ha pedido. Envía un correo a quienes tienen cupo presencial para que confirmen si van a asistir; quien diga que no libera su cupo para la lista de espera. Se envían de {{ rsvp_batch }} en {{ rsvp_batch }}.

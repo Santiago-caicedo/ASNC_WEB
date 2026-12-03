@@ -25,6 +25,15 @@
         </div>
 
         <div class="spp-group">
+            <h2>Conexión virtual</h2>
+            <p>El enlace de la videollamada para quienes se inscribieron en modalidad virtual. Guardarlo no envía nada: el correo se envía con el botón de la lista de inscritos.</p>
+            <div class="row g-3">
+                {% include 'simposio/portal/_cfield.html' with field=form.virtual_url col='col-12' %}
+                {% include 'simposio/portal/_cfield.html' with field=form.virtual_details col='col-12' %}
+            </div>
+        </div>
+
+        <div class="spp-group">
             <h2>Presentación</h2>
             <p>Título, lema y texto de la sección «Sobre el simposio».</p>
             <div class="row g-3">

@@ -121,7 +121,7 @@ class PaginaPublicaTests(Base):
         kinds = {i['title']: i['kind'] for i in s.agenda_items if 'kind' in i}
         self.assertEqual(kinds['Café'], 'break')
         self.assertEqual(kinds['Instrumentación Nuclear'], 'ally')  # INI, «| Aliado» column
-        self.assertEqual(kinds['Clausura'], 'ceremony')
+        self.assertEqual(kinds['Clausura y firma de la Declaración de Barranquilla'], 'ceremony')
 
     def test_formato_de_fechas(self):
         s = self.simposio
@@ -481,6 +481,46 @@ class ListaDeEsperaTests(Base):
         ok, code, _, _ = check_in(self.primera)
         self.assertFalse(ok)
         self.assertEqual(code, 'waitlist')
+
+
+class ConexionVirtualTests(Base):
+    def setUp(self):
+        super().setUp()
+        abrir(self.simposio, capacity=2)
+        self.presencial = inscribir(self.simposio, email='ana@example.com')
+        self.virtual = inscribir(self.simposio, email='vir@example.com', modality='VIRTUAL')
+        self.cancelada = inscribir(
+            self.simposio, email='no@example.com', modality='VIRTUAL', status=Inscripcion.Status.CANCELLED,
+        )
+        self.client.force_login(self.admin)
+
+    def enviar(self, **data):
+        return self.client.post(reverse('simposio_admin:enviar_conexion'), data)
+
+    def test_sin_enlace_no_se_envia_nada(self):
+        self.enviar()
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_el_enlace_llega_solo_a_los_virtuales_confirmados(self):
+        abrir(self.simposio, virtual_url='https://meet.example.com/abc', virtual_details='PIN: 123')
+        self.enviar()
+        self.assertEqual([m.to[0] for m in mail.outbox], ['vir@example.com'])
+        html = mail.outbox[0].alternatives[0][0]
+        self.assertIn('https://meet.example.com/abc', html)
+        self.assertIn('PIN: 123', html)
+        # Nobody gets it twice by the same button...
+        self.enviar()
+        self.assertEqual(len(mail.outbox), 1)
+        # ...unless it is sent again to everyone on purpose.
+        self.enviar(kind='todos')
+        self.assertEqual(len(mail.outbox), 2)
+
+    def test_la_inscripcion_virtual_muestra_el_enlace(self):
+        abrir(self.simposio, virtual_url='https://meet.example.com/abc')
+        response = self.client.get(self.virtual.get_ticket_path())
+        self.assertContains(response, 'https://meet.example.com/abc')
+        response = self.client.get(self.presencial.get_ticket_path())
+        self.assertNotContains(response, 'https://meet.example.com/abc')
 
 
 class ConfirmacionDeAsistenciaTests(Base):

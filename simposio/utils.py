@@ -201,6 +201,8 @@ def send_confirmation_email(inscripcion, from_waitlist=False):
         'calendar_links': google_calendar_links(simposio, virtual=virtual),
         'from_waitlist': from_waitlist,
     }
+    # A virtual registration made once the link exists gets it right away.
+    with_link = virtual and bool(simposio.virtual_url)
     template = 'simposio/emails/confirmacion_virtual.html' if virtual else 'simposio/emails/confirmacion.html'
     html = render_to_string(template, context)
     if virtual:
@@ -224,7 +226,11 @@ def send_confirmation_email(inscripcion, from_waitlist=False):
     email.send(fail_silently=False)
 
     inscripcion.confirmation_sent_at = timezone.now()
-    inscripcion.save(update_fields=['confirmation_sent_at', 'updated_at'])
+    fields = ['confirmation_sent_at', 'updated_at']
+    if with_link:
+        inscripcion.virtual_link_sent_at = inscripcion.confirmation_sent_at
+        fields.append('virtual_link_sent_at')
+    inscripcion.save(update_fields=fields)
 
 
 def send_waitlist_email(inscripcion):
@@ -305,6 +311,29 @@ def send_rsvp_emails(inscripciones):
     for inscripcion in sent:
         inscripcion.rsvp_sent_at = now
         inscripcion.save(update_fields=['rsvp_sent_at', 'updated_at'])
+    return sent
+
+
+def send_virtual_link_emails(inscripciones):
+    """Send the connection link to virtual attendees. Returns the ones e-mailed."""
+    def build(inscripcion):
+        simposio = inscripcion.simposio
+        html = render_to_string('simposio/emails/conexion_virtual.html', {
+            'inscripcion': inscripcion,
+            'simposio': simposio,
+            'ticket_url': inscripcion.get_ticket_url(),
+        })
+        return f'Enlace de conexión: {simposio.title}', html
+
+    ready = [
+        i for i in inscripciones
+        if i.is_virtual and i.status == Inscripcion.Status.CONFIRMED and i.simposio.virtual_url
+    ]
+    sent = _send_batch(ready, build)
+    now = timezone.now()
+    for inscripcion in sent:
+        inscripcion.virtual_link_sent_at = now
+        inscripcion.save(update_fields=['virtual_link_sent_at', 'updated_at'])
     return sent
 
 

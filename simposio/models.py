@@ -91,6 +91,16 @@ class Simposio(models.Model):
     )
     registration_open = models.BooleanField('Inscripciones abiertas', default=False)
 
+    # Virtual attendance
+    virtual_url = models.URLField(
+        'Enlace de conexión virtual', max_length=500, blank=True,
+        help_text='Enlace de la videollamada (Google Meet, Zoom…). Se envía a los inscritos virtuales desde la lista.',
+    )
+    virtual_details = models.TextField(
+        'Otros datos de conexión', blank=True,
+        help_text='Opcional: horario de la transmisión, teléfono y PIN para unirse por llamada…',
+    )
+
     # Certificates
     certificates_enabled = models.BooleanField(
         'Certificados habilitados', default=False,
@@ -430,6 +440,13 @@ class Simposio(models.Model):
         return first + rest + last
 
     @property
+    def virtual_attendees(self):
+        """Confirmed registrations that follow the symposium online."""
+        return self.inscripciones.filter(
+            status=Inscripcion.Status.CONFIRMED, modality=Inscripcion.Modality.VIRTUAL,
+        )
+
+    @property
     def has_tentative(self):
         """True when someone in the programme is marked «*» (por confirmar)."""
         return any(
@@ -513,6 +530,8 @@ class Inscripcion(models.Model):
     )
     confirmation_sent_at = models.DateTimeField(null=True, blank=True)
     certificate_sent_at = models.DateTimeField(null=True, blank=True)
+    # When the connection link went out (virtual attendees).
+    virtual_link_sent_at = models.DateTimeField(null=True, blank=True)
     # "Will you really come?" round before the event (in person only): when we
     # asked last, what the person answered and when.
     rsvp_sent_at = models.DateTimeField(null=True, blank=True)
