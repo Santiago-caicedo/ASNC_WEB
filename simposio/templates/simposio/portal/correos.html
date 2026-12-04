@@ -1,0 +1,71 @@
+{% extends 'dashboard/base_dashboard.html' %}
+
+{% block content %}
+{% include 'simposio/portal/_styles.html' %}
+<div class="spp">
+    <div class="d-flex flex-column flex-lg-row justify-content-between align-items-start align-items-lg-center mb-2 gap-2">
+        <h1 class="page-title mb-0">Correos de los inscritos</h1>
+        <a href="{% url 'simposio_admin:list' %}" class="btn btn-outline-secondary rounded-pill px-4"><i class="bi bi-arrow-left me-2"></i>Volver a la lista</a>
+    </div>
+    <p class="spp-help">Elige un grupo y copia sus correos para pegarlos en tu programa de correo. Pégalos en <strong>CCO</strong> (copia oculta) para que nadie vea las direcciones de los demás.</p>
+
+    <div class="d-flex flex-wrap gap-2 mb-3">
+        {% for key, label, count in groups %}
+        <a href="?grupo={{ key }}" class="btn btn-sm rounded-pill px-3 {% if key == group %}btn-primary{% else %}btn-outline-primary{% endif %}">{{ label }} · {{ count }}</a>
+        {% endfor %}
+    </div>
+
+    <div class="spp-group">
+        <h2>{{ group_label }}: {{ emails|length }} correo{{ emails|length|pluralize }}</h2>
+        {% if emails %}
+        <div class="d-flex flex-wrap align-items-center gap-3 mb-2">
+            <label class="mb-0">Separados por
+                <select id="sppSeparator" class="form-select form-select-sm d-inline-block w-auto ms-1">
+                    <option value=", ">coma</option>
+                    <option value="; ">punto y coma (Outlook)</option>
+                    <option value="&#10;">uno por línea</option>
+                </select>
+            </label>
+            <button type="button" id="sppCopy" class="btn btn-primary rounded-pill px-4"><i class="bi bi-clipboard me-2"></i>Copiar los {{ emails|length }} correos</button>
+            <span id="sppCopied" class="spp-rsvp-yes" role="status" hidden><i class="bi bi-check2 me-1"></i>Copiados</span>
+        </div>
+        <textarea id="sppEmails" class="form-control" rows="12" readonly></textarea>
+        {{ emails|json_script:"sppEmailData" }}
+        {% else %}
+        <p class="mb-0">No hay inscritos en este grupo.</p>
+        {% endif %}
+    </div>
+</div>
+
+{% if emails %}
+<script>
+(function () {
+    var emails = JSON.parse(document.getElementById('sppEmailData').textContent);
+    var box = document.getElementById('sppEmails');
+    var separator = document.getElementById('sppSeparator');
+    var copied = document.getElementById('sppCopied');
+
+    function fill() {
+        box.value = emails.join(separator.value);
+        copied.hidden = true;
+    }
+
+    separator.addEventListener('change', fill);
+    document.getElementById('sppCopy').addEventListener('click', function () {
+        function done() { copied.hidden = false; }
+        if (navigator.clipboard && window.isSecureContext) {
+            navigator.clipboard.writeText(box.value).then(done, fallback);
+        } else {
+            fallback();
+        }
+        function fallback() {
+            box.focus();
+            box.select();
+            if (document.execCommand('copy')) { done(); }
+        }
+    });
+    fill();
+})();
+</script>
+{% endif %}
+{% endblock %}

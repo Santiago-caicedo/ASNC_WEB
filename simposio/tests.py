@@ -523,6 +523,30 @@ class ConexionVirtualTests(Base):
         self.assertNotContains(response, 'https://meet.example.com/abc')
 
 
+class CorreosTests(Base):
+    def setUp(self):
+        super().setUp()
+        abrir(self.simposio, capacity=2)
+        inscribir(self.simposio, email='ana@example.com')
+        inscribir(self.simposio, email='vir@example.com', modality='VIRTUAL')
+        inscribir(self.simposio, email='uno@example.com', status=Inscripcion.Status.WAITLIST)
+        inscribir(self.simposio, email='no@example.com', status=Inscripcion.Status.CANCELLED)
+
+    def test_solo_la_ven_los_administradores(self):
+        response = self.client.get(reverse('simposio_admin:correos'))
+        self.assertEqual(response.status_code, 302)
+
+    def test_lista_los_correos_de_cada_grupo(self):
+        self.client.force_login(self.admin)
+        url = reverse('simposio_admin:correos')
+        self.assertEqual(self.client.get(url).context['emails'], ['ana@example.com'])
+        self.assertEqual(self.client.get(url, {'grupo': 'virtuales'}).context['emails'], ['vir@example.com'])
+        self.assertEqual(self.client.get(url, {'grupo': 'espera'}).context['emails'], ['uno@example.com'])
+        self.assertEqual(
+            self.client.get(url, {'grupo': 'todos'}).context['emails'], ['ana@example.com', 'vir@example.com'],
+        )
+
+
 class ConfirmacionDeAsistenciaTests(Base):
     def setUp(self):
         super().setUp()

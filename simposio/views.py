@@ -904,6 +904,34 @@ def enviar_certificados(request):
     return redirect('simposio_admin:list')
 
 
+class CorreosView(AdminRequiredMixin, TemplateView):
+    """The e-mail addresses of a group of registrations, ready to copy and paste."""
+    template_name = 'simposio/portal/correos.html'
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        simposio = get_admin_simposio()
+        confirmed = simposio.inscripciones.filter(status=Inscripcion.Status.CONFIRMED)
+        querysets = {
+            'presenciales': ('Presenciales con cupo', simposio.seat_holders),
+            'virtuales': ('Virtuales', simposio.virtual_attendees),
+            'espera': ('Lista de espera', simposio.waitlist),
+            'todos': ('Presenciales y virtuales', confirmed),
+        }
+        group = self.request.GET.get('grupo', '')
+        if group not in querysets:
+            group = 'presenciales'
+        label, queryset = querysets[group]
+        context.update({
+            'simposio': simposio,
+            'group': group,
+            'group_label': label,
+            'groups': [(key, name, rows.count()) for key, (name, rows) in querysets.items()],
+            'emails': list(queryset.order_by('email').values_list('email', flat=True)),
+        })
+        return context
+
+
 @admin_required
 def exportar_excel(request):
     """All registrations of the edition (respecting the list filters) as .xlsx."""

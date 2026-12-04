@@ -8,6 +8,7 @@ urlpatterns = [
     path('', views.InscripcionListView.as_view(), name='list'),
     path('configuracion/', views.SimposioConfigView.as_view(), name='config'),
     path('exportar/excel/', views.exportar_excel, name='export_excel'),
+    path('correos/', views.CorreosView.as_view(), name='correos'),
     path('certificados/enviar/', views.enviar_certificados, name='enviar_certificados'),
 
     # Door check-in (any staff user)
